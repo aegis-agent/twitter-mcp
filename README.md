@@ -241,3 +241,19 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ---
 
 **Note**: This is an unofficial MCP server for TwitterAPI.io. Make sure to comply with Twitter's Terms of Service when using this tool.
+## Scraper scripts (optional)
+
+This repo includes a couple of standalone helper scripts for bulk scraping via twitterapi.io:
+
+- `scripts/scrape-all-tweets.js` (uses `/user/last_tweets` with cursor pagination)
+- `scripts/scrape-advanced.js` (uses `/tweet/advanced_search` with `from:<user>`)
+
+They require `TWITTERAPI_API_KEY` to be set in the environment.
+
+Examples:
+
+```bash
+export TWITTERAPI_API_KEY=... # from https://twitterapi.io/dashboard
+node scripts/scrape-all-tweets.js sama
+node scripts/scrape-advanced.js sama
+```

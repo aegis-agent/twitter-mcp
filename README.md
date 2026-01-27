@@ -257,3 +257,8 @@ export TWITTERAPI_API_KEY=... # from https://twitterapi.io/dashboard
 node scripts/scrape-all-tweets.js sama
 node scripts/scrape-advanced.js sama
 ```
+
+### Bulk scraping via MCP
+
+- `get_all_user_tweets` uses `/user/last_tweets` cursor pagination.
+- `get_all_user_tweets_advanced` uses `/tweet/advanced_search` (`from:<user>`) with dedupe and optional credit tracking.

@@ -194,6 +194,36 @@ class TwitterAPIMCPServer {
             },
           } as Tool,
           {
+            name: 'get_all_user_tweets_advanced',
+            description: 'Get ALL tweets from a user using advanced_search with automatic pagination + dedupe. Optionally track credit usage.',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                username: {
+                  type: 'string',
+                  description: 'Twitter username (without @)',
+                },
+                max_tweets: {
+                  type: 'number',
+                  description: 'Maximum tweets to retrieve (default: all, use to limit)',
+                },
+                delay_ms: {
+                  type: 'number',
+                  description: 'Delay between requests in ms (default: 1100, min: 500)',
+                },
+                include_raw: {
+                  type: 'boolean',
+                  description: 'Include last page raw response metadata (default: false)',
+                },
+                track_credits: {
+                  type: 'boolean',
+                  description: 'Compute credits used (requires two calls to /oapi/my/info) (default: false)',
+                },
+              },
+              required: ['username'],
+            },
+          } as Tool,
+          {
             name: 'search_tweets',
             description: 'Search for tweets using keywords',
             inputSchema: {
@@ -532,6 +562,16 @@ class TwitterAPIMCPServer {
               args.delay_ms as number | undefined
             );
 
+
+          case 'get_all_user_tweets_advanced':
+            return await this.getAllUserTweetsAdvanced(
+              args.username as string,
+              args.max_tweets as number | undefined,
+              args.delay_ms as number | undefined,
+              args.include_raw as boolean | undefined,
+              args.track_credits as boolean | undefined
+            );
+
           case 'search_tweets':
             return await this.searchTweets(
               args.query as string,
@@ -641,61 +681,101 @@ class TwitterAPIMCPServer {
     });
   }
 
-  private async makeRequest(endpoint: string, params?: Record<string, any>): Promise<any> {
-    try {
-      const config: AxiosRequestConfig = {
-        headers: {},
-        params: params || {},
+  private async makeRequest(
+    endpoint: string,
+    params?: Record<string, any>,
+    options?: {
+      retry?: {
+        maxRetries?: number;
+        baseDelayMs?: number;
       };
-
-      // Add API key if available
-      if (this.apiKey && config.headers) {
-        config.headers['x-api-key'] = this.apiKey;
-      }
-
-      // Add login cookie for write actions
-      if (this.loginCookie && config.headers) {
-        config.headers['Cookie'] = this.loginCookie;
-      }
-
-      const response = await this.apiClient.get(endpoint, config);
-      return response.data;
-    } catch (error) {
-      if (axios.isAxiosError(error)) {
-        const statusCode = error.response?.status || 500;
-        const errorMessage = error.response?.data?.error || error.message;
-        throw new Error(`TwitterAPI.io API error (${statusCode}): ${errorMessage}`);
-      }
-      throw error;
     }
+  ): Promise<any> {
+    const maxRetries = options?.retry?.maxRetries ?? 3;
+    const baseDelayMs = options?.retry?.baseDelayMs ?? 1000;
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        const config: AxiosRequestConfig = {
+          headers: {},
+          params: params || {},
+        };
+
+        // Add API key if available
+        if (this.apiKey && config.headers) {
+          config.headers['x-api-key'] = this.apiKey;
+        }
+
+        // Add login cookie for write actions
+        if (this.loginCookie && config.headers) {
+          config.headers['Cookie'] = this.loginCookie;
+        }
+
+        const response = await this.apiClient.get(endpoint, config);
+        return response.data;
+      } catch (error) {
+        if (axios.isAxiosError(error)) {
+          const statusCode = error.response?.status || 500;
+
+          // Retry on rate limit + transient server errors
+          const shouldRetry = statusCode === 429 || (statusCode >= 500 && statusCode <= 599);
+          if (shouldRetry && attempt < maxRetries) {
+            const jitter = Math.floor(Math.random() * 250);
+            const delay = baseDelayMs * Math.pow(2, attempt) + jitter;
+            await new Promise((r) => setTimeout(r, delay));
+            continue;
+          }
+
+          const errorMessage = (error.response?.data as any)?.error || error.message;
+          throw new Error(`TwitterAPI.io API error (${statusCode}): ${errorMessage}`);
+        }
+        throw error;
+      }
+    }
+
+    throw new Error('TwitterAPI.io API error: exhausted retries');
   }
 
   private async makePostRequest(endpoint: string, data: Record<string, any>): Promise<any> {
-    try {
-      const config: AxiosRequestConfig = {
-        headers: {},
-      };
+    const maxRetries = 3;
+    const baseDelayMs = 1000;
 
-      // Add API key if available
-      if (this.apiKey && config.headers) {
-        config.headers['x-api-key'] = this.apiKey;
-      }
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        const config: AxiosRequestConfig = {
+          headers: {},
+        };
 
-      // Add login cookie for write actions
-      if (this.loginCookie && config.headers) {
-        config.headers['Cookie'] = this.loginCookie;
-      }
+        // Add API key if available
+        if (this.apiKey && config.headers) {
+          config.headers['x-api-key'] = this.apiKey;
+        }
 
-      const response = await this.apiClient.post(endpoint, data, config);
-      return response.data;
-    } catch (error) {
-      if (axios.isAxiosError(error)) {
-        const statusCode = error.response?.status || 500;
-        const errorMessage = error.response?.data?.error || error.message;
-        throw new Error(`TwitterAPI.io API error (${statusCode}): ${errorMessage}`);
+        // Add login cookie for write actions
+        if (this.loginCookie && config.headers) {
+          config.headers['Cookie'] = this.loginCookie;
+        }
+
+        const response = await this.apiClient.post(endpoint, data, config);
+        return response.data;
+      } catch (error) {
+        if (axios.isAxiosError(error)) {
+          const statusCode = error.response?.status || 500;
+          const shouldRetry = statusCode === 429 || (statusCode >= 500 && statusCode <= 599);
+          if (shouldRetry && attempt < maxRetries) {
+            const jitter = Math.floor(Math.random() * 250);
+            const delay = baseDelayMs * Math.pow(2, attempt) + jitter;
+            await new Promise((r) => setTimeout(r, delay));
+            continue;
+          }
+          const errorMessage = (error.response?.data as any)?.error || error.message;
+          throw new Error(`TwitterAPI.io API error (${statusCode}): ${errorMessage}`);
+        }
+        throw error;
       }
-      throw error;
     }
+
+    throw new Error('TwitterAPI.io API error: exhausted retries');
   }
 
   private async getUserByUsername(username: string): Promise<CallToolResult> {
@@ -820,6 +900,126 @@ class TwitterAPIMCPServer {
         ],
       };
     }
+  }
+
+
+  private async getAllUserTweetsAdvanced(
+    username: string,
+    maxTweets?: number,
+    delayMs: number = 1100,
+    includeRaw: boolean = false,
+    trackCredits: boolean = false
+  ): Promise<CallToolResult> {
+    const effectiveDelay = Math.max(delayMs ?? 1100, 500);
+    const query = `from:${username}`;
+
+    const allTweets: any[] = [];
+    const seen = new Set<string>();
+
+    let cursor: string | undefined = undefined;
+    let hasNextPage = true;
+    let pageCount = 0;
+    let errorCount = 0;
+    const maxErrors = 5;
+
+    let startCredits: number | undefined;
+    if (trackCredits) {
+      try {
+        const info = await this.getMyInfoJson();
+        startCredits = info?.recharge_credits;
+      } catch {
+        // ignore
+      }
+    }
+
+    let lastPageRaw: any;
+    const startTime = Date.now();
+
+    while (hasNextPage && errorCount < maxErrors) {
+      try {
+        const params: Record<string, any> = { query, queryType: 'Latest' };
+        if (cursor) params.cursor = cursor;
+
+        const data = await this.makeRequest('/tweet/advanced_search', params);
+        lastPageRaw = data;
+        pageCount++;
+
+        const tweets = data?.tweets;
+        if (Array.isArray(tweets)) {
+          for (const t of tweets) {
+            const id = String((t as any)?.id ?? '');
+            if (!id) continue;
+            if (seen.has(id)) continue;
+            seen.add(id);
+            allTweets.push(t);
+          }
+        }
+
+        hasNextPage = data?.has_next_page === true;
+        cursor = data?.next_cursor;
+        errorCount = 0;
+
+        if (maxTweets && allTweets.length >= maxTweets) {
+          allTweets.splice(maxTweets);
+          break;
+        }
+
+        if (hasNextPage && cursor) {
+          await new Promise((r) => setTimeout(r, effectiveDelay));
+        } else if (!cursor) {
+          hasNextPage = false;
+        }
+
+        console.error(`[get_all_user_tweets_advanced] Page ${pageCount}: ${allTweets.length} unique tweets...`);
+      } catch (err: any) {
+        errorCount++;
+        const msg = err?.message || String(err);
+
+        if (msg.includes('API error (429)')) {
+          console.error('[get_all_user_tweets_advanced] 429 rate limited; sleeping 10s');
+          await new Promise((r) => setTimeout(r, 10000));
+        } else if (errorCount < maxErrors) {
+          console.error(`[get_all_user_tweets_advanced] error; retrying in 5s (${errorCount}/${maxErrors}): ${msg}`);
+          await new Promise((r) => setTimeout(r, 5000));
+        }
+      }
+    }
+
+    const durationSeconds = (Date.now() - startTime) / 1000;
+
+    let endCredits: number | undefined;
+    if (trackCredits) {
+      try {
+        const info = await this.getMyInfoJson();
+        endCredits = info?.recharge_credits;
+      } catch {
+        // ignore
+      }
+    }
+
+    const result: any = {
+      status: errorCount >= maxErrors ? 'partial' : 'success',
+      username,
+      query,
+      total_tweets: allTweets.length,
+      pages_fetched: pageCount,
+      duration_seconds: Math.round(durationSeconds * 10) / 10,
+      tweets: allTweets,
+    };
+
+    if (trackCredits && typeof startCredits === 'number' && typeof endCredits === 'number') {
+      result.credits_start = startCredits;
+      result.credits_end = endCredits;
+      result.credits_used = startCredits - endCredits;
+    }
+
+    if (includeRaw && lastPageRaw != null) {
+      result.last_page_raw = lastPageRaw;
+    }
+
+    return {
+      content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+    };
   }
 
   private async searchTweets(
@@ -973,6 +1173,17 @@ class TwitterAPIMCPServer {
         },
       ],
     };
+  }
+
+
+  private async getMyInfoJson(): Promise<any> {
+    const config: any = {
+      headers: {
+        'X-API-Key': this.apiKey,
+      },
+    };
+    const response = await axios.get('https://api.twitterapi.io/oapi/my/info', config);
+    return response.data;
   }
 
   private async getMyInfo(): Promise<CallToolResult> {

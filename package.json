@@ -13,7 +13,8 @@
     "build": "tsc && chmod +x build/index.js",
     "dev": "npm run build && node build/index.js",
     "prepare": "npm run build",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "npm run test:get-tweet-by-id",
+    "test:get-tweet-by-id": "node scripts/regression-test-get-tweet-by-id.js"
   },
   "files": [
     "build/**/*",

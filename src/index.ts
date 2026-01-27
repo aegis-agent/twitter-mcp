@@ -149,7 +149,7 @@ class TwitterAPIMCPServer {
           } as Tool,
           {
             name: 'get_user_tweets',
-            description: 'Get tweets from a specific user',
+            description: 'Get tweets from a specific user (supports pagination via cursor)',
             inputSchema: {
               type: 'object',
               properties: {
@@ -162,6 +162,32 @@ class TwitterAPIMCPServer {
                   description: 'Number of tweets to retrieve (default: 10, max: 100)',
                   minimum: 1,
                   maximum: 100,
+                },
+                cursor: {
+                  type: 'string',
+                  description: 'Pagination cursor from previous response (next_cursor field)',
+                },
+              },
+              required: ['username'],
+            },
+          } as Tool,
+          {
+            name: 'get_all_user_tweets',
+            description: 'Get ALL tweets from a user with automatic pagination. Returns tweets in batches and provides progress. Use for scraping complete tweet history.',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                username: {
+                  type: 'string',
+                  description: 'Twitter username (without @)',
+                },
+                max_tweets: {
+                  type: 'number',
+                  description: 'Maximum tweets to retrieve (default: all, use to limit)',
+                },
+                delay_ms: {
+                  type: 'number',
+                  description: 'Delay between requests in ms (default: 1000, min: 500)',
                 },
               },
               required: ['username'],
@@ -323,6 +349,156 @@ class TwitterAPIMCPServer {
               required: ['text'],
             },
           } as Tool,
+          {
+            name: 'get_my_info',
+            description: 'Get your TwitterAPI.io account info including remaining credits/balance',
+            inputSchema: {
+              type: 'object',
+              properties: {},
+              required: [],
+            },
+          } as Tool,
+          {
+            name: 'get_user_mentions',
+            description: 'Get tweets mentioning a specific user',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                username: {
+                  type: 'string',
+                  description: 'Twitter username (without @)',
+                },
+                cursor: {
+                  type: 'string',
+                  description: 'Pagination cursor',
+                },
+              },
+              required: ['username'],
+            },
+          } as Tool,
+          {
+            name: 'get_tweet_quotes',
+            description: 'Get quote tweets of a specific tweet',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                tweet_id: {
+                  type: 'string',
+                  description: 'Tweet ID to get quotes for',
+                },
+                cursor: {
+                  type: 'string',
+                  description: 'Pagination cursor',
+                },
+              },
+              required: ['tweet_id'],
+            },
+          } as Tool,
+          {
+            name: 'get_tweet_retweeters',
+            description: 'Get users who retweeted a specific tweet',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                tweet_id: {
+                  type: 'string',
+                  description: 'Tweet ID',
+                },
+                cursor: {
+                  type: 'string',
+                  description: 'Pagination cursor',
+                },
+              },
+              required: ['tweet_id'],
+            },
+          } as Tool,
+          {
+            name: 'get_trends',
+            description: 'Get Twitter trending topics by location (WOEID)',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                woeid: {
+                  type: 'number',
+                  description: 'Where On Earth ID (1 = worldwide, 23424977 = USA, 23424975 = UK)',
+                },
+              },
+              required: [],
+            },
+          } as Tool,
+          {
+            name: 'get_verified_followers',
+            description: 'Get only verified followers of a user',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                username: {
+                  type: 'string',
+                  description: 'Twitter username (without @)',
+                },
+                cursor: {
+                  type: 'string',
+                  description: 'Pagination cursor',
+                },
+              },
+              required: ['username'],
+            },
+          } as Tool,
+          {
+            name: 'check_follow_relationship',
+            description: 'Check if one user follows another',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                source_username: {
+                  type: 'string',
+                  description: 'Username to check if following',
+                },
+                target_username: {
+                  type: 'string',
+                  description: 'Username to check if followed',
+                },
+              },
+              required: ['source_username', 'target_username'],
+            },
+          } as Tool,
+          {
+            name: 'get_tweet_thread',
+            description: 'Get the full thread/conversation context of a tweet',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                tweet_id: {
+                  type: 'string',
+                  description: 'Tweet ID',
+                },
+              },
+              required: ['tweet_id'],
+            },
+          } as Tool,
+          {
+            name: 'advanced_search',
+            description: 'Advanced tweet search with full query syntax (from:user, since:date, min_retweets:N, etc)',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                query: {
+                  type: 'string',
+                  description: 'Search query with operators (e.g., "from:elonmusk since:2024-01-01 min_retweets:100")',
+                },
+                query_type: {
+                  type: 'string',
+                  enum: ['Latest', 'Top'],
+                  description: 'Sort by Latest or Top tweets',
+                },
+                cursor: {
+                  type: 'string',
+                  description: 'Pagination cursor for next page',
+                },
+              },
+              required: ['query'],
+            },
+          } as Tool,
         ],
       };
     });
@@ -345,7 +521,15 @@ class TwitterAPIMCPServer {
           case 'get_user_tweets':
             return await this.getUserTweets(
               args.username as string,
-              args.count as number
+              args.count as number,
+              args.cursor as string | undefined
+            );
+
+          case 'get_all_user_tweets':
+            return await this.getAllUserTweets(
+              args.username as string,
+              args.max_tweets as number | undefined,
+              args.delay_ms as number | undefined
             );
 
           case 'search_tweets':
@@ -392,6 +576,52 @@ class TwitterAPIMCPServer {
             return await this.createTweet(
               args.text as string,
               args.reply_to as string
+            );
+
+          case 'get_my_info':
+            return await this.getMyInfo();
+
+          case 'get_user_mentions':
+            return await this.getUserMentions(
+              args.username as string,
+              args.cursor as string | undefined
+            );
+
+          case 'get_tweet_quotes':
+            return await this.getTweetQuotes(
+              args.tweet_id as string,
+              args.cursor as string | undefined
+            );
+
+          case 'get_tweet_retweeters':
+            return await this.getTweetRetweeters(
+              args.tweet_id as string,
+              args.cursor as string | undefined
+            );
+
+          case 'get_trends':
+            return await this.getTrends(args.woeid as number | undefined);
+
+          case 'get_verified_followers':
+            return await this.getVerifiedFollowers(
+              args.username as string,
+              args.cursor as string | undefined
+            );
+
+          case 'check_follow_relationship':
+            return await this.checkFollowRelationship(
+              args.source_username as string,
+              args.target_username as string
+            );
+
+          case 'get_tweet_thread':
+            return await this.getTweetThread(args.tweet_id as string);
+
+          case 'advanced_search':
+            return await this.advancedSearch(
+              args.query as string,
+              args.query_type as string | undefined,
+              args.cursor as string | undefined
             );
 
           default:
@@ -492,11 +722,15 @@ class TwitterAPIMCPServer {
     };
   }
 
-  private async getUserTweets(username: string, count: number = 10): Promise<CallToolResult> {
-    const data = await this.makeRequest(`/user/last_tweets`, {
+  private async getUserTweets(username: string, count: number = 10, cursor?: string): Promise<CallToolResult> {
+    const params: Record<string, any> = {
       userName: username,
       count: Math.min(count, 100),
-    });
+    };
+    if (cursor) {
+      params.cursor = cursor;
+    }
+    const data = await this.makeRequest(`/user/last_tweets`, params);
     return {
       content: [
         {
@@ -505,6 +739,87 @@ class TwitterAPIMCPServer {
         },
       ],
     };
+  }
+
+  private async getAllUserTweets(
+    username: string,
+    maxTweets?: number,
+    delayMs: number = 1000
+  ): Promise<CallToolResult> {
+    const allTweets: any[] = [];
+    let cursor: string | undefined = undefined;
+    let hasNextPage = true;
+    let pageCount = 0;
+    const effectiveDelay = Math.max(delayMs, 500); // Minimum 500ms delay
+
+    try {
+      while (hasNextPage) {
+        const params: Record<string, any> = {
+          userName: username,
+          count: 20, // API returns max 20 per page
+        };
+        if (cursor) {
+          params.cursor = cursor;
+        }
+
+        const data = await this.makeRequest(`/user/last_tweets`, params);
+        pageCount++;
+
+        if (data.data?.tweets && Array.isArray(data.data.tweets)) {
+          allTweets.push(...data.data.tweets);
+        }
+
+        // Check pagination
+        hasNextPage = data.has_next_page === true;
+        cursor = data.next_cursor;
+
+        // Check if we've reached the max
+        if (maxTweets && allTweets.length >= maxTweets) {
+          allTweets.splice(maxTweets); // Trim to exact max
+          break;
+        }
+
+        // Rate limiting delay between requests
+        if (hasNextPage) {
+          await new Promise(resolve => setTimeout(resolve, effectiveDelay));
+        }
+
+        // Progress logging (to stderr so it doesn't interfere with MCP)
+        console.error(`[get_all_user_tweets] Page ${pageCount}: ${allTweets.length} tweets collected...`);
+      }
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              status: 'success',
+              username,
+              total_tweets: allTweets.length,
+              pages_fetched: pageCount,
+              tweets: allTweets,
+            }, null, 2),
+          },
+        ],
+      };
+    } catch (error) {
+      // Return partial results on error
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              status: 'partial',
+              error: error instanceof Error ? error.message : 'Unknown error',
+              username,
+              total_tweets: allTweets.length,
+              pages_fetched: pageCount,
+              tweets: allTweets,
+            }, null, 2),
+          },
+        ],
+      };
+    }
   }
 
   private async searchTweets(
@@ -528,7 +843,8 @@ class TwitterAPIMCPServer {
   }
 
   private async getTweetById(tweetId: string): Promise<CallToolResult> {
-    const data = await this.makeRequest(`/tweets`, { tweet_id: tweetId });
+    // twitterapi.io expects tweet_ids (comma-separated), even for one id
+    const data = await this.makeRequest(`/tweets`, { tweet_ids: tweetId });
     return {
       content: [
         {
@@ -656,6 +972,102 @@ class TwitterAPIMCPServer {
           text: JSON.stringify(data, null, 2),
         },
       ],
+    };
+  }
+
+  private async getMyInfo(): Promise<CallToolResult> {
+    try {
+      const config: AxiosRequestConfig = {
+        headers: {
+          'X-API-Key': this.apiKey,
+        },
+      };
+      const response = await axios.get('https://api.twitterapi.io/oapi/my/info', config);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(response.data, null, 2),
+          },
+        ],
+      };
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        throw new Error(`API error: ${error.response?.data?.error || error.message}`);
+      }
+      throw error;
+    }
+  }
+
+  private async getUserMentions(username: string, cursor?: string): Promise<CallToolResult> {
+    const params: Record<string, any> = { userName: username };
+    if (cursor) params.cursor = cursor;
+    const data = await this.makeRequest('/user/mentions', params);
+    return {
+      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+    };
+  }
+
+  private async getTweetQuotes(tweetId: string, cursor?: string): Promise<CallToolResult> {
+    const params: Record<string, any> = { id: tweetId };
+    if (cursor) params.cursor = cursor;
+    const data = await this.makeRequest('/tweet/quotes', params);
+    return {
+      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+    };
+  }
+
+  private async getTweetRetweeters(tweetId: string, cursor?: string): Promise<CallToolResult> {
+    const params: Record<string, any> = { id: tweetId };
+    if (cursor) params.cursor = cursor;
+    const data = await this.makeRequest('/tweet/retweeters', params);
+    return {
+      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+    };
+  }
+
+  private async getTrends(woeid: number = 1): Promise<CallToolResult> {
+    const data = await this.makeRequest('/trends', { woeid });
+    return {
+      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+    };
+  }
+
+  private async getVerifiedFollowers(username: string, cursor?: string): Promise<CallToolResult> {
+    const params: Record<string, any> = { userName: username };
+    if (cursor) params.cursor = cursor;
+    const data = await this.makeRequest('/user/verifiedFollowers', params);
+    return {
+      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+    };
+  }
+
+  private async checkFollowRelationship(sourceUsername: string, targetUsername: string): Promise<CallToolResult> {
+    const data = await this.makeRequest('/user/check_follow_relationship', {
+      source_screen_name: sourceUsername,
+      target_screen_name: targetUsername,
+    });
+    return {
+      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+    };
+  }
+
+  private async getTweetThread(tweetId: string): Promise<CallToolResult> {
+    const data = await this.makeRequest('/tweet/thread_context', { id: tweetId });
+    return {
+      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+    };
+  }
+
+  private async advancedSearch(query: string, queryType: string = 'Latest', cursor?: string): Promise<CallToolResult> {
+    const params: Record<string, any> = {
+      query,
+      queryType,
+    };
+    if (cursor) params.cursor = cursor;
+    const data = await this.makeRequest('/tweet/advanced_search', params);
+    return {
+      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
     };
   }
 

@@ -13,8 +13,11 @@
     "build": "tsc && chmod +x build/index.js",
     "dev": "npm run build && node build/index.js",
     "prepare": "npm run build",
-    "test": "npm run test:get-tweet-by-id",
-    "test:get-tweet-by-id": "node scripts/regression-test-get-tweet-by-id.js"
+    "test": "npm run test:local",
+    "test:get-tweet-by-id": "node scripts/regression-test-get-tweet-by-id.js",
+    "test:local": "npm run build && node scripts/regression-test-xquik-backend.js && node scripts/regression-test-proxy-output.js",
+    "test:proxy-output": "npm run build && node scripts/regression-test-proxy-output.js",
+    "test:xquik-backend": "npm run build && node scripts/regression-test-xquik-backend.js"
   },
   "files": [
     "build/**/*",
@@ -36,8 +39,8 @@
     "node": ">=18.0.0"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.17.2",
-    "axios": "^1.11.0",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "axios": "^1.18.1",
     "https-proxy-agent": "^7.0.6"
   },
   "devDependencies": {

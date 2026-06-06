@@ -13,6 +13,14 @@ import {
 import axios, { AxiosInstance, AxiosRequestConfig } from 'axios';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 
+import {
+  DEFAULT_XQUIK_BASE_URL,
+  mapResultTypeToXquikQueryType,
+  searchXquik,
+  shouldUseXquikRead,
+} from './xquik.js';
+import type { XquikSearchPayload } from './xquik.js';
+
 /**
  * Interface definitions for TwitterAPI.io responses
  */
@@ -71,13 +79,26 @@ class TwitterAPIMCPServer {
   private server: Server;
   private apiClient: AxiosInstance;
   private apiKey: string;
+  private xquikApiKey: string;
+  private xquikBaseUrl: string;
+  private xReadBackend: string;
   private loginCookie: string | null = null;
 
   constructor() {
     // Get API key from environment
     this.apiKey = process.env.TWITTERAPI_API_KEY || '';
-    if (!this.apiKey) {
-      console.error('Warning: TWITTERAPI_API_KEY environment variable not set');
+    this.xquikApiKey = process.env.XQUIK_API_KEY || process.env.HERMES_TWEET_API_KEY || '';
+    this.xquikBaseUrl = (
+      process.env.XQUIK_BASE_URL ||
+      process.env.HERMES_TWEET_BASE_URL ||
+      DEFAULT_XQUIK_BASE_URL
+    ).replace(/\/+$/, '');
+    this.xReadBackend = (process.env.X_READ_BACKEND || '').toLowerCase();
+
+    if (!this.apiKey && !this.xquikApiKey) {
+      console.error(
+        'Warning: TWITTERAPI_API_KEY is not set. Search tools can also use XQUIK_API_KEY with X_READ_BACKEND=xquik.'
+      );
     }
 
     this.server = new Server(
@@ -107,12 +128,32 @@ class TwitterAPIMCPServer {
     if (proxyUrl) {
       axiosConfig.httpsAgent = new HttpsProxyAgent(proxyUrl);
       axiosConfig.proxy = false;
-      console.log('Using proxy:', proxyUrl);
+      console.error('Using configured proxy');
     }
 
     this.apiClient = axios.create(axiosConfig);
 
     this.setupToolHandlers();
+  }
+
+  private shouldUseXquikRead(): boolean {
+    return shouldUseXquikRead(this.xReadBackend, this.apiKey, this.xquikApiKey);
+  }
+
+  private async searchWithXquik(
+    query: string,
+    limit: number,
+    queryType: string = 'Latest',
+    cursor?: string
+  ): Promise<XquikSearchPayload> {
+    return await searchXquik(
+      this.xquikApiKey,
+      this.xquikBaseUrl,
+      query,
+      limit,
+      queryType,
+      cursor
+    );
   }
 
   private setupToolHandlers(): void {
@@ -910,6 +951,16 @@ class TwitterAPIMCPServer {
     includeRaw: boolean = false,
     trackCredits: boolean = false
   ): Promise<CallToolResult> {
+    if (this.shouldUseXquikRead()) {
+      return await this.getAllUserTweetsAdvancedWithXquik(
+        username,
+        maxTweets,
+        delayMs,
+        includeRaw,
+        trackCredits
+      );
+    }
+
     const effectiveDelay = Math.max(delayMs ?? 1100, 500);
     const query = `from:${username}`;
 
@@ -1022,11 +1073,93 @@ class TwitterAPIMCPServer {
     };
   }
 
+  private async getAllUserTweetsAdvancedWithXquik(
+    username: string,
+    maxTweets?: number,
+    delayMs: number = 1100,
+    includeRaw: boolean = false,
+    trackCredits: boolean = false
+  ): Promise<CallToolResult> {
+    const effectiveDelay = Math.max(delayMs ?? 1100, 500);
+    const query = `from:${username}`;
+    const allTweets: any[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined = undefined;
+    let pageCount = 0;
+    let lastPageRaw: any;
+    const startTime = Date.now();
+
+    do {
+      const page = await this.searchWithXquik(query, 100, 'Latest', cursor);
+      lastPageRaw = page;
+      pageCount++;
+
+      const tweets = Array.isArray(page.tweets) ? page.tweets : [];
+      for (const tweet of tweets) {
+        const id = String((tweet as any)?.id ?? '');
+        if (!id || seen.has(id)) {
+          continue;
+        }
+        seen.add(id);
+        allTweets.push(tweet);
+      }
+
+      if (maxTweets && allTweets.length >= maxTweets) {
+        allTweets.splice(maxTweets);
+        break;
+      }
+
+      cursor = typeof page.next_cursor === 'string' ? page.next_cursor : undefined;
+      if (cursor) {
+        await new Promise((r) => setTimeout(r, effectiveDelay));
+      }
+    } while (cursor);
+
+    const result: any = {
+      status: 'success',
+      backend: 'xquik',
+      username,
+      query,
+      total_tweets: allTweets.length,
+      pages_fetched: pageCount,
+      duration_seconds: Math.round(((Date.now() - startTime) / 1000) * 10) / 10,
+      tweets: allTweets,
+    };
+
+    if (trackCredits) {
+      result.credits_tracking = 'unavailable for Xquik backend';
+    }
+
+    if (includeRaw && lastPageRaw != null) {
+      result.last_page_raw = lastPageRaw;
+    }
+
+    return {
+      content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+    };
+  }
+
   private async searchTweets(
     query: string,
     count: number = 10,
     resultType: string = 'recent'
   ): Promise<CallToolResult> {
+    if (this.shouldUseXquikRead()) {
+      const data = await this.searchWithXquik(
+        query,
+        count,
+        mapResultTypeToXquikQueryType(resultType)
+      );
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(data, null, 2),
+          },
+        ],
+      };
+    }
+
     const data = await this.makeRequest(`/tweet/advanced_search`, {
       query,
       count: Math.min(count, 100),
@@ -1271,6 +1404,13 @@ class TwitterAPIMCPServer {
   }
 
   private async advancedSearch(query: string, queryType: string = 'Latest', cursor?: string): Promise<CallToolResult> {
+    if (this.shouldUseXquikRead()) {
+      const data = await this.searchWithXquik(query, 20, queryType, cursor);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
     const params: Record<string, any> = {
       query,
       queryType,

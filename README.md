@@ -35,8 +35,22 @@ npm install twitterapi-mcp
 
 ### Environment Variables
 
-- `TWITTERAPI_API_KEY` - Your TwitterAPI.io API key (required)
+- `TWITTERAPI_API_KEY` - Your TwitterAPI.io API key (required for the default backend)
 - `PROXY_URL` or `HTTP_PROXY` - Proxy URL for enterprise environments (optional)
+- `X_READ_BACKEND` - Set to `xquik` to use Xquik for read-only search tools (optional)
+- `XQUIK_API_KEY` - API key for the optional Xquik read backend
+- `XQUIK_BASE_URL` - Override the optional backend base URL (defaults to `https://xquik.com`)
+
+`TWITTERAPI_API_KEY` remains the default backend for all tools. When
+`X_READ_BACKEND=xquik` is set, or when only an Xquik key is
+configured, the `search_tweets`, `advanced_search`, and
+`get_all_user_tweets_advanced` tools use the Xquik read endpoint.
+Write tools still require the existing login flow.
+
+The optional backend connects this server to Xquik's
+[x-twitter-scraper](https://github.com/Xquik-dev/x-twitter-scraper) API.
+The legacy `HERMES_TWEET_API_KEY`, `HERMES_TWEET_BASE_URL`, and `hermes`
+backend selector remain supported as aliases.
 
 ### Getting an API Key
 
@@ -74,6 +88,23 @@ Add this server to your Claude Desktop configuration:
       "env": {
         "TWITTERAPI_API_KEY": "your_api_key_here",
         "PROXY_URL": "http://proxy.company.com:8080"
+      }
+    }
+  }
+}
+```
+
+### With Optional Xquik Search
+
+```json
+{
+  "mcpServers": {
+    "twitterapi": {
+      "command": "npx",
+      "args": ["twitterapi-mcp"],
+      "env": {
+        "X_READ_BACKEND": "xquik",
+        "XQUIK_API_KEY": "xq_..."
       }
     }
   }
@@ -174,6 +205,12 @@ npm run dev
 ```bash
 # Test with MCP client
 echo '{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}' | node build/index.js
+
+# Run credential-free regression tests with local mocks
+npm test
+
+# Run the optional live tweet lookup test
+TWITTERAPI_API_KEY=... npm run test:get-tweet-by-id
 ```
 
 ## Architecture
@@ -241,6 +278,9 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ---
 
 **Note**: This is an unofficial MCP server for TwitterAPI.io. Make sure to comply with Twitter's Terms of Service when using this tool.
+
+Xquik is an independent third-party service. Not affiliated with X Corp. "Twitter" and "X" are trademarks of X Corp.
+
 ## Scraper scripts (optional)
 
 This repo includes a couple of standalone helper scripts for bulk scraping via twitterapi.io:

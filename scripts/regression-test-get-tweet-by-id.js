@@ -5,9 +5,9 @@
   Purpose: prevent regressions in get_tweet_by_id (tweet_id vs tweet_ids).
 
   Usage:
-    TWITTERAPI_API_KEY=... npm test
-    # or
     TWITTERAPI_API_KEY=... node scripts/regression-test-get-tweet-by-id.js
+    # or
+    TWITTERAPI_API_KEY=... npm run test:get-tweet-by-id
 
   Exit codes:
     0 = pass

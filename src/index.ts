@@ -12,6 +12,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import axios, { AxiosInstance, AxiosRequestConfig } from 'axios';
 import { HttpsProxyAgent } from 'https-proxy-agent';
+import { buildReadTools, ReadTool } from './readTools.js';
 
 /**
  * Interface definitions for TwitterAPI.io responses
@@ -72,6 +73,7 @@ class TwitterAPIMCPServer {
   private apiClient: AxiosInstance;
   private apiKey: string;
   private loginCookie: string | null = null;
+  private readTools: Map<string, ReadTool>;
 
   constructor() {
     // Get API key from environment
@@ -111,6 +113,10 @@ class TwitterAPIMCPServer {
     }
 
     this.apiClient = axios.create(axiosConfig);
+
+    this.readTools = new Map(
+      buildReadTools((endpoint, params) => this.makeRequest(endpoint, params)).map((t) => [t.tool.name, t])
+    );
 
     this.setupToolHandlers();
   }
@@ -529,6 +535,7 @@ class TwitterAPIMCPServer {
               required: ['query'],
             },
           } as Tool,
+          ...Array.from(this.readTools.values(), (t) => t.tool),
         ],
       };
     });
@@ -539,6 +546,11 @@ class TwitterAPIMCPServer {
         
         if (!args) {
           throw new McpError(ErrorCode.InvalidParams, 'Missing arguments');
+        }
+
+        const readTool = this.readTools.get(name);
+        if (readTool) {
+          return await readTool.handler(args);
         }
 
         switch (name) {

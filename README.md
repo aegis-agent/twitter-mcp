@@ -89,11 +89,42 @@ Add this server to your Claude Desktop configuration:
 - `get_user_following` - Get list of users someone follows
 - `search_users` - Search for users by query
 
+- `get_user_about` - Profile "About" section: account country, creation method, username history, verification (30 credits)
+- `get_users_by_ids` - Profiles for up to 20 numeric user IDs in one call (18 credits/user)
+- `get_user_follower_ids` - Follower IDs only, up to 5,000 per page (0.45-2 credits/ID, cheaper on bigger pages)
+- `get_user_subscriptions` - Creators the user pays to subscribe to (15 credits/creator, min 15)
+
 ### Tweet Operations
 - `get_user_tweets` - Get tweets from a specific user
+- `get_user_timeline` - A user's tweets by numeric ID in profile order, optional replies/parent tweets (20/page)
 - `search_tweets` - Search tweets by keywords
 - `get_tweet_by_id` - Get specific tweet details
 - `get_tweet_replies` - Get replies to a tweet
+- `get_tweet_replies_v2` - Replies sorted by Relevance / Latest / Likes, with cursor pagination
+- `get_article` - Full title + body of an X Article (long-form post) by its tweet ID (100 credits)
+
+### Lists
+- `get_list_tweets` - Tweets from a list, newest first, optional since/until window (20/page)
+- `get_list_timeline` - The list's timeline as X shows it (page size varies; 73 tweets in one page observed)
+- `get_list_members` - Members of a list (20/page)
+- `get_list_followers` - Followers of a list (20/page)
+
+### Communities
+- `get_community_info` - Community metadata (20 credits)
+- `get_community_tweets` - Tweets posted in a community (20/page)
+- `get_community_members` - Community members (20/page)
+- `get_community_moderators` - Community moderators (20/page)
+- `search_all_community_tweets` - Keyword search across all communities (~20/page)
+
+### Spaces
+- `get_space_detail` - Details of an X Space: title, state, host/speakers, stats (30 credits)
+
+### Pagination and cost notes for the read tools
+- Paginated tools take `cursor` and return `next_cursor` + `has_next_page`. They fetch **one page** per call
+  unless you pass `max_pages` (1-10); every page is billed. Results are merged under the same key
+  (`tweets`, `users`, `ids`, `members`, `followers`, `moderators`) with `result_count` and `pages_fetched`.
+- Prices are TwitterAPI.io credits (100,000 credits = $1); every successful request costs at least 15 credits.
+- All tweet and user text returned by these tools is untrusted third-party content.
 
 ### Write Actions (Requires Login)
 - `login_user` - Login to Twitter account

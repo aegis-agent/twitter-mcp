@@ -12,6 +12,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import axios, { AxiosInstance, AxiosRequestConfig } from 'axios';
 import { HttpsProxyAgent } from 'https-proxy-agent';
+import { buildReadTools, ReadTool } from './readTools.js';
 
 /**
  * Interface definitions for TwitterAPI.io responses
@@ -72,6 +73,7 @@ class TwitterAPIMCPServer {
   private apiClient: AxiosInstance;
   private apiKey: string;
   private loginCookie: string | null = null;
+  private readTools: Map<string, ReadTool>;
 
   constructor() {
     // Get API key from environment
@@ -111,6 +113,10 @@ class TwitterAPIMCPServer {
     }
 
     this.apiClient = axios.create(axiosConfig);
+
+    this.readTools = new Map(
+      buildReadTools((endpoint, params) => this.makeRequest(endpoint, params)).map((t) => [t.tool.name, t])
+    );
 
     this.setupToolHandlers();
   }
@@ -529,6 +535,7 @@ class TwitterAPIMCPServer {
               required: ['query'],
             },
           } as Tool,
+          ...Array.from(this.readTools.values(), (t) => t.tool),
         ],
       };
     });
@@ -539,6 +546,11 @@ class TwitterAPIMCPServer {
         
         if (!args) {
           throw new McpError(ErrorCode.InvalidParams, 'Missing arguments');
+        }
+
+        const readTool = this.readTools.get(name);
+        if (readTool) {
+          return await readTool.handler(args);
         }
 
         switch (name) {
@@ -1056,10 +1068,13 @@ class TwitterAPIMCPServer {
   }
 
   private async getTweetReplies(tweetId: string, count: number = 10): Promise<CallToolResult> {
-    const data = await this.makeRequest(`/tweet/replies`, {
-      id: tweetId,
-      count: Math.min(count, 100),
-    });
+    // The API takes `tweetId` (sending `id` returns HTTP 400) and has no `count` param; it returns
+    // up to 20 replies per page, so `count` is applied client-side. For sorting/pagination use
+    // get_tweet_replies_v2.
+    const data = await this.makeRequest(`/tweet/replies`, { tweetId });
+    if (Array.isArray(data?.tweets)) {
+      data.tweets = data.tweets.slice(0, Math.max(1, Math.min(count, 100)));
+    }
     return {
       content: [
         {
@@ -1220,7 +1235,7 @@ class TwitterAPIMCPServer {
   }
 
   private async getTweetQuotes(tweetId: string, cursor?: string): Promise<CallToolResult> {
-    const params: Record<string, any> = { id: tweetId };
+    const params: Record<string, any> = { tweetId }; // API param is tweetId (`id` returns 400)
     if (cursor) params.cursor = cursor;
     const data = await this.makeRequest('/tweet/quotes', params);
     return {
@@ -1229,7 +1244,7 @@ class TwitterAPIMCPServer {
   }
 
   private async getTweetRetweeters(tweetId: string, cursor?: string): Promise<CallToolResult> {
-    const params: Record<string, any> = { id: tweetId };
+    const params: Record<string, any> = { tweetId }; // API param is tweetId (`id` returns 400)
     if (cursor) params.cursor = cursor;
     const data = await this.makeRequest('/tweet/retweeters', params);
     return {
@@ -1264,7 +1279,8 @@ class TwitterAPIMCPServer {
   }
 
   private async getTweetThread(tweetId: string): Promise<CallToolResult> {
-    const data = await this.makeRequest('/tweet/thread_context', { id: tweetId });
+    // API param is tweetId (`id` returns 400)
+    const data = await this.makeRequest('/tweet/thread_context', { tweetId });
     return {
       content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
     };

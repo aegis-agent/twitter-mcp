@@ -13,7 +13,8 @@
     "build": "tsc && chmod +x build/index.js",
     "dev": "npm run build && node build/index.js",
     "prepare": "npm run build",
-    "test": "npm run test:get-tweet-by-id",
+    "test": "npm run test:read-tools && npm run test:get-tweet-by-id",
+    "test:read-tools": "node scripts/test-read-tools.js",
     "test:get-tweet-by-id": "node scripts/regression-test-get-tweet-by-id.js"
   },
   "files": [

@@ -17,7 +17,7 @@ export interface ReadTool {
   handler: (args: Record<string, unknown>) => Promise<CallToolResult>;
 }
 
-export const MAX_BATCH_USER_IDS = 20;
+export const MAX_BATCH_USER_IDS = 100;
 export const MAX_PAGES_LIMIT = 10;
 const PAGE_DELAY_MS = 500;
 
@@ -350,7 +350,7 @@ export function buildReadTools(request: RequestFn): ReadTool[] {
     {
       tool: tool(
         'get_users_by_ids',
-        `Get user profiles for up to ${MAX_BATCH_USER_IDS} numeric user IDs in one call. Cost: 18 credits per user returned (the API only drops to 1 credit/user for batches of 100+, which this tool does not allow).`,
+        `Get full user profiles for up to ${MAX_BATCH_USER_IDS} numeric user IDs in one call. Cost is based on users actually returned: 18 credits/user for 1-99, 1 credit/user for 100 (so batch 100 IDs when you can; suspended/missing IDs reduce the count and can drop you into the 18-credit tier). A full 100-user response is ~90 KB of JSON.`,
         {
           user_ids: {
             description: `Numeric user IDs: a comma-separated string ("12,13") or an array of strings. Max ${MAX_BATCH_USER_IDS}.`,

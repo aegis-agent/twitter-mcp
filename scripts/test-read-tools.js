@@ -41,7 +41,7 @@ test('parseUserIds accepts string and array, trims and dedupes', () => {
 
 test('parseUserIds rejects > max, empty and non-numeric', () => {
   const many = Array.from({ length: MAX_BATCH_USER_IDS + 1 }, (_, i) => String(i + 1));
-  assert.throws(() => parseUserIds(many), /at most 20/);
+  assert.throws(() => parseUserIds(many), /at most 100/);
   assert.throws(() => parseUserIds(''), /at least one/);
   assert.throws(() => parseUserIds('12,jack'), /invalid: jack/);
   assert.throws(() => parseUserIds(undefined), /required/);
@@ -136,8 +136,10 @@ test('get_user_subscriptions requires numeric user_id and maps to userId', async
 test('get_users_by_ids joins ids and enforces cap', async () => {
   const req = fakeRequest([{ users: [{}, {}], status: 'success' }]);
   const tools = toolsWith(req);
-  const many = Array.from({ length: 21 }, (_, i) => String(i + 1)).join(',');
-  await rejectsInvalid(tools.get('get_users_by_ids').handler({ user_ids: many }), /at most 20/);
+  const many = Array.from({ length: 101 }, (_, i) => String(i + 1)).join(',');
+  await rejectsInvalid(tools.get('get_users_by_ids').handler({ user_ids: many }), /at most 100/);
+  const hundred = Array.from({ length: 100 }, (_, i) => String(i + 1));
+  assert.strictEqual(parseUserIds(hundred).length, 100);
   await tools.get('get_users_by_ids').handler({ user_ids: ['12', '13'] });
   assert.deepStrictEqual(req.calls[0], { endpoint: '/user/batch_info_by_ids', params: { userIds: '12,13' } });
 });

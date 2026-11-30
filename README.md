@@ -90,7 +90,7 @@ Add this server to your Claude Desktop configuration:
 - `search_users` - Search for users by query
 
 - `get_user_about` - Profile "About" section: account country, creation method, username history, verification (30 credits)
-- `get_users_by_ids` - Profiles for up to 20 numeric user IDs in one call (18 credits/user)
+- `get_users_by_ids` - Profiles for up to 100 numeric user IDs in one call (18 credits/user under 100 returned, 1 credit/user at 100)
 - `get_user_follower_ids` - Follower IDs only, up to 5,000 per page (0.45-2 credits/ID, cheaper on bigger pages)
 - `get_user_subscriptions` - Creators the user pays to subscribe to (15 credits/creator, min 15)
 

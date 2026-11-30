@@ -1068,10 +1068,13 @@ class TwitterAPIMCPServer {
   }
 
   private async getTweetReplies(tweetId: string, count: number = 10): Promise<CallToolResult> {
-    const data = await this.makeRequest(`/tweet/replies`, {
-      id: tweetId,
-      count: Math.min(count, 100),
-    });
+    // The API takes `tweetId` (sending `id` returns HTTP 400) and has no `count` param; it returns
+    // up to 20 replies per page, so `count` is applied client-side. For sorting/pagination use
+    // get_tweet_replies_v2.
+    const data = await this.makeRequest(`/tweet/replies`, { tweetId });
+    if (Array.isArray(data?.tweets)) {
+      data.tweets = data.tweets.slice(0, Math.max(1, Math.min(count, 100)));
+    }
     return {
       content: [
         {
@@ -1232,7 +1235,7 @@ class TwitterAPIMCPServer {
   }
 
   private async getTweetQuotes(tweetId: string, cursor?: string): Promise<CallToolResult> {
-    const params: Record<string, any> = { id: tweetId };
+    const params: Record<string, any> = { tweetId }; // API param is tweetId (`id` returns 400)
     if (cursor) params.cursor = cursor;
     const data = await this.makeRequest('/tweet/quotes', params);
     return {
@@ -1241,7 +1244,7 @@ class TwitterAPIMCPServer {
   }
 
   private async getTweetRetweeters(tweetId: string, cursor?: string): Promise<CallToolResult> {
-    const params: Record<string, any> = { id: tweetId };
+    const params: Record<string, any> = { tweetId }; // API param is tweetId (`id` returns 400)
     if (cursor) params.cursor = cursor;
     const data = await this.makeRequest('/tweet/retweeters', params);
     return {
@@ -1276,7 +1279,8 @@ class TwitterAPIMCPServer {
   }
 
   private async getTweetThread(tweetId: string): Promise<CallToolResult> {
-    const data = await this.makeRequest('/tweet/thread_context', { id: tweetId });
+    // API param is tweetId (`id` returns 400)
+    const data = await this.makeRequest('/tweet/thread_context', { tweetId });
     return {
       content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
     };
